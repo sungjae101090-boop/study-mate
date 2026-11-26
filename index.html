@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101411">
+<meta name="description" content="나의 공부 시간을 기록하고 관리하는 STUDY MATE">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<title>STUDY MATE</title>
+<style>
+:root{--bg:#101411;--panel:#1b241e;--green:#8be28d;--white:#f1f5f1;--muted:#9aa79d;--line:#2c3930}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font-family:system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{padding:22px 20px 15px;display:flex;justify-content:space-between;align-items:center}header b{color:var(--green);letter-spacing:2px;font-size:13px}header small{display:block;color:var(--muted);margin-top:4px}.today{font-weight:700}
+main{padding:8px 18px 100px;max-width:620px;margin:auto}.tabs{position:fixed;bottom:0;left:0;right:0;background:#1b241e;border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:10px 4px calc(10px + env(safe-area-inset-bottom));z-index:4}
+.tabs button{background:none;border:0;color:var(--muted);font-size:12px;padding:5px 10px}.tabs button.active{color:var(--green)}.tabs span{display:block;font-size:20px;margin-bottom:3px}
+h1{font-size:25px;margin:8px 0 4px}h2{font-size:16px;margin:0 0 14px}.sub{color:var(--muted);font-size:12px;margin:0 0 20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:20px;margin:13px 0}.center{text-align:center}.eyebrow{font-size:11px;letter-spacing:2px;color:var(--muted)}.subject{color:var(--green);font-size:20px;font-weight:700;border:0;background:none;padding:12px}.clock{font-size:clamp(42px,12vw,58px);font-weight:300;letter-spacing:1px;margin:15px 0 5px;font-variant-numeric:tabular-nums}
+button,.btn{cursor:pointer}.actions{display:flex;gap:10px;justify-content:center;margin-top:22px}.primary,.secondary{border-radius:13px;padding:13px 17px;font-weight:700;border:1px solid var(--green)}.primary{background:var(--green);color:#101411}.secondary{background:transparent;color:var(--white);border-color:#526156}.primary:disabled,.secondary:disabled{opacity:.4}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}.muted{color:var(--muted);font-size:12px}.green{color:var(--green)}.progress{height:8px;background:#101411;border-radius:20px;overflow:hidden;margin:12px 0 7px}.progress i{display:block;height:100%;background:var(--green);width:0}
+.goal-controls button{background:transparent;color:var(--green);border:0;font-size:20px;padding:5px 10px}
+select,input{background:#101411;color:var(--white);border:1px solid var(--line);padding:10px;border-radius:10px}
+.subject-row{margin:14px 0}.bar{height:7px;background:#101411;border-radius:10px;margin-top:7px;overflow:hidden}.bar i{display:block;height:100%;background:var(--green)}
+.history-item{padding:14px 0;border-bottom:1px solid var(--line)}.history-item:last-child{border:0}
+.empty{color:var(--muted);font-size:13px;padding:20px 0;text-align:center}
+.list{margin:8px 0;padding-left:18px;color:var(--muted);font-size:13px;line-height:2}
+</style>
+</head>
+<body>
+<header><div><b>STUDY MATE</b><small>오늘의 집중을 기록해요</small></div><div class="today" id="headerTotal">0h 0m</div></header>
+<main id="app"></main>
+<nav class="tabs">
+<button data-page="timer" class="active"><span>◷</span>타이머</button>
+<button data-page="stats"><span>▥</span>통계</button>
+<button data-page="calendar"><span>▦</span>달력</button>
+<button data-page="friends"><span>♧</span>친구</button>
+</nav>
+<script>
+const subjects=['수학','영어','국어','과학','사회','한국사','기타'];
+const today=()=>new Date().toLocaleDateString('sv-SE');
+let records=JSON.parse(localStorage.getItem('sm_records')||'[]');
+let goal=Number(localStorage.getItem('sm_goal')||6);
+let current='수학',running=false,startAt=0,elapsed=0,page='timer',ticker=null;
+const $=id=>document.getElementById(id);
+const fmt=s=>[Math.floor(s/3600),Math.floor(s%3600/60),s%60].map(n=>String(n).padStart(2,'0')).join(':');
+const long=s=>`${Math.floor(s/3600)}시간 ${Math.floor(s%3600/60)}분`;
+const sumToday=()=>records.filter(r=>r.date===today()).reduce((a,r)=>a+r.seconds,0)+(running?elapsed:0);
+function save(){localStorage.setItem('sm_records',JSON.stringify(records));}
+function header(){let s=sumToday();$('headerTotal').textContent=`${Math.floor(s/3600)}h ${Math.floor(s%3600/60)}m`;}
+function render(){
+ document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('active',b.dataset.page===page));
+ header();
+ if(page==='timer')timerPage(); if(page==='stats')statsPage();if(page==='calendar')calendarPage();if(page==='friends')friendsPage();
+}
+function timerPage(){
+ let t=sumToday(),pct=Math.min(100,t/(goal*3600)*100);
+ $('app').innerHTML=`<div class="center"><div class="eyebrow">FOCUS SESSION</div><section class="card center">
+ <div class="muted">공부 과목</div><button class="subject" id="choose">${current} ▾</button>
+ <div class="clock" id="clock">${fmt(elapsed)}</div><div class="muted" id="status">${running?'집중하는 중':'시작할 준비가 됐어요'}</div>
+ <div class="actions"><button class="primary" id="toggle">${running?'일시정지':(elapsed?'이어하기':'공부 시작')}</button><button class="secondary" id="finish" ${elapsed===0?'disabled':''}>종료 및 저장</button></div></section>
+ <section class="card"><div class="row"><b>오늘의 목표</b><b class="green">${goal}시간</b></div><div class="progress"><i style="width:${pct}%"></i></div><div class="row"><span class="muted">${long(t)} 공부했어요</span><span class="muted">${Math.floor(pct)}%</span></div><div class="row goal-controls" style="justify-content:flex-end;margin-top:8px"><span class="muted">목표 조절</span><button id="minus">−</button><b>${goal}h</b><button id="plus">+</button></div></section>
+ <div class="muted">과목을 눌러 변경할 수 있어요</div></div>`;
+ $('choose').onclick=()=>{let v=prompt('과목 번호를 선택해 주세요:\\n'+subjects.map((s,i)=>`${i+1}. ${s}`).join('\\n'),String(subjects.indexOf(current)+1));let n=Number(v)-1;if(Number.isInteger(n)&&subjects[n]){current=subjects[n];render();}};
+ $('toggle').onclick=()=>{if(running){elapsed=Math.floor((Date.now()-startAt)/1000);running=false;clearInterval(ticker);render();}else{startAt=Date.now()-elapsed*1000;running=true;ticker=setInterval(()=>{elapsed=Math.floor((Date.now()-startAt)/1000);let c=$('clock');if(c)c.textContent=fmt(elapsed);header();},1000);render();}};
+ $('finish').onclick=()=>{if(elapsed>0)records.push({subject:current,seconds:elapsed,date:today()});save();running=false;clearInterval(ticker);elapsed=0;render();};
+ $('minus').onclick=()=>{goal=Math.max(1,goal-1);localStorage.setItem('sm_goal',goal);render();};
+ $('plus').onclick=()=>{goal=Math.min(18,goal+1);localStorage.setItem('sm_goal',goal);render();};
+}
+function statsPage(){
+ let total=records.reduce((a,r)=>a+r.seconds,0),t=sumToday();
+ let sums=subjects.map(s=>[s,records.filter(r=>r.subject===s).reduce((a,r)=>a+r.seconds,0)]),max=Math.max(1,...sums.map(x=>x[1]));
+ $('app').innerHTML=`<h1>공부 통계</h1><p class="sub">저장된 공부 기록을 과목별로 확인해요</p>
+ <div class="card"><div class="muted">누적 공부 시간</div><h1 class="green">${long(total)}</h1></div>
+ <div class="card"><div class="muted">오늘 공부 시간</div><h1 class="green">${long(t)}</h1></div>
+ <div class="card"><h2>과목별 누적 시간</h2>${sums.filter(x=>x[1]>0).map(([s,v])=>`<div class="subject-row"><div class="row"><b>${s}</b><span class="green">${long(v)}</span></div><div class="bar"><i style="width:${v/max*100}%"></i></div></div>`).join('')||'<div class="empty">아직 기록이 없어요. 타이머에서 첫 공부를 시작해 보세요.</div>'}</div>`;
+}
+function calendarPage(){
+ let groups={};records.forEach(r=>(groups[r.date]??=[]).push(r));let dates=Object.keys(groups).sort().reverse();
+ $('app').innerHTML=`<h1>공부 달력</h1><p class="sub">공부한 날짜와 시간을 확인해요</p><section class="card">${dates.map(d=>`<div class="history-item row"><div><b>${d}</b><div class="muted">${groups[d].map(r=>r.subject).join(' · ')}</div></div><b class="green">${long(groups[d].reduce((a,r)=>a+r.seconds,0))}</b></div>`).join('')||'<div class="empty">아직 달력에 표시할 기록이 없어요.</div>'}</section>`;
+}
+function friendsPage(){
+ $('app').innerHTML=`<h1>친구 & 그룹</h1><p class="sub">함께 공부하는 공간</p><section class="card"><b class="green">나의 공부 랭킹</b><h2 style="margin-top:10px">친구 기능 준비 중</h2><p class="muted">현재 버전은 내 스마트폰에 공부 기록을 저장해요. 친구 초대, 실시간 그룹 동기화와 전체 랭킹은 서버 연결이 추가로 필요해요.</p></section><section class="card"><b>다음 업데이트 예정</b><ul class="list"><li>친구 초대 및 친구 목록</li><li>그룹별 실시간 공부방</li><li>주간·월간 랭킹</li></ul></section>`;
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{page=b.dataset.page;render();});
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+render();
+</script>
+</body></html>
